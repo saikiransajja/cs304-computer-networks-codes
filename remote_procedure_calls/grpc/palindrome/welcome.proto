@@ -1,0 +1,19 @@
+syntax="proto3";
+
+package welcome;
+
+//Service definition
+service WelcomeService{
+    //Function invoked to send the request
+    rpc sendRequest (WelcomeRequest) returns (WelcomeReply) {}
+}
+
+//Request String
+message WelcomeRequest{
+    string original=1;
+}
+
+//Reply String
+message WelcomeReply{
+    string reply=1;
+}

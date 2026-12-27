@@ -1,0 +1,106 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <unistd.h>
+
+int main(){
+    int count=3, connected=0;
+    int sfd[count], nsfd, port=9000, ret;
+    struct sockaddr_in servaddr[count], cliaddr[count];
+    socklen_t clilen=sizeof(cliaddr[1]);
+    struct pollfd pfds[count];
+
+    for(int i=0; i<count; i++){
+        //SOCKET.....
+        sfd[i]=socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if(sfd[i]<0){
+            perror("socket");
+            exit(EXIT_FAILURE);
+        }
+
+        //ADDRESS INITIALIZATION
+        //My assumptions : PORT 1 : 9000 | PORT 2 : 9001 | PORT 3 : 9002
+        //My assumptions : IP : INADDR_ANY
+        servaddr[i].sin_family=AF_INET;
+        servaddr[i].sin_port=htons(port+i);
+        servaddr[i].sin_addr.s_addr=htonl(INADDR_ANY);
+
+
+		//Setting port and address reusability
+    	int optval = 1;
+    	setsockopt(sfd[i], SOL_SOCKET, SO_REUSEPORT|SO_REUSEADDR, &optval, sizeof(optval));
+		
+        //BINDING....
+        ret=bind(sfd[i], (struct sockaddr*)&servaddr[i], sizeof(servaddr[i]));
+        if(ret<0){
+            perror("bind");
+            exit(EXIT_FAILURE);
+        }
+        // printf("Binding....\n");
+        //LISTEN....
+        ret=listen(sfd[i], 5);//Listen to at max 5 clients
+        if(ret<0){
+            perror("listen");
+            exit(EXIT_FAILURE);
+        }
+        // printf("Listening....\n");
+        //POLL INITIALIZATION
+        pfds[i].fd=sfd[i];
+        pfds[i].events=POLLIN;
+    }
+    printf("Binded and listening successfully....\n");
+
+    //COMPILING SERVICES....
+    system("gcc square_service.c -o s1");
+    //system("gcc service2.c -o s2");
+    //system("gcc service3.c -o s3");
+    printf("Compiled services....\n");
+    char* args[]={"", NULL};
+
+    //POLLING....
+    while(1){
+        ret=poll(pfds, count, 10);
+        if(ret<0){
+        	perror("poll");
+        	exit(EXIT_FAILURE);
+        }
+        for(int i=0; i<count; i++){
+        	if(pfds[i].revents&POLLIN){
+                //ACCEPT CONNECTIONS FROM CLIENTS....
+                nsfd=accept(sfd[i], (struct sockaddr*)&cliaddr[i], &clilen);
+                if(nsfd<0){
+                	perror("accept");
+                 	exit(EXIT_FAILURE);
+                }
+               	printf("Connected to client-%d port : %d IP Address : %s Port Address : %d\n",i+1, 9000+i, inet_ntoa(cliaddr[i].sin_addr), htons(cliaddr[i].sin_port));
+                printf("Clients connected : %d\n", ++connected);
+                int c=0;
+                c=fork();
+                if(c<0){//ERROR
+                   	perror("fork");
+                    exit(EXIT_FAILURE);
+               	}
+                else if(c>0){//PARENT
+                   	close(nsfd);
+                }
+                else if(c==0){//CHILD
+                printf("Hey..\n");
+                   	close(sfd[i]);
+                    dup2(nsfd, 1);
+                    dup2(nsfd, 0);
+                    char service[20];
+                    int k=recv(nsfd, service, sizeof(service), 0);
+                    service[k]='\0';
+                    // printf("%s", service);
+                    args[0]=service;
+                    execvp(args[0], args);
+                }
+            }
+        }
+    }
+}
